@@ -1,4 +1,8 @@
 import json
+from io import BytesIO
+from math import isfinite
+from flask import abort
+from riffedit.theory.scales import fretboard_scale, transpose_tab
 
 from flask import Flask, Response, jsonify, render_template, request, redirect, send_file, url_for
 from Algcomposer import *
@@ -26,15 +30,13 @@ def transform_riff(song, option, root, scale, instrument, tuning):
             4-string bass parts, this is the bass-only section.
     """
     output = ""
-    steps = get_scale_steps(scale)
 
     # The current transform logic changes notes against a guitar scale first,
     # then optionally maps that transformed idea into bass space.
-    root_positions_guitar = get_root_note_positions(root, "guitar", "standard")
-    root_positions_bass = get_root_note_positions(root, instrument, tuning)
+    
 
-    guitar_scale = get_scale(root_positions_guitar, steps)
-    bass_scale = get_scale(root_positions_bass, steps)
+    guitar_scale = fretboard_scale(root, scale, "guitar", tuning if instrument == "guitar" else "standard")
+    bass_scale = fretboard_scale(root, scale, instrument, tuning)
 
     if option == 'ck':
         output = go_through_file(song, guitar_scale, option, instrument="guitar")
@@ -61,55 +63,18 @@ def transform_riff(song, option, root, scale, instrument, tuning):
 
 def get_timing_values(data):
     """Normalize timing values from either JSON payloads or submitted forms."""
-    step_duration = float(data.get("step_duration", 0.25))
-    note_duration = float(data.get("note_duration", 0.22))
+    try:
+        step_duration = float(data.get("step_duration", 0.25))
+        note_duration = float(data.get("note_duration", 0.22))
+    except (TypeError, ValueError):
+        abort(400, "Invalid timing values")
+    if not all(isfinite(v) and 0 < v <= 10 for v in (step_duration, note_duration)):
+        abort(400, "Invalid timing values")
     return step_duration, note_duration
 
-def tab_to_musicxml(tab, instrument, step_duration=0.25, note_duration=0.22):
-    """
-    Export a simple MusicXML score from parsed tab events.
-
-    This is intentionally conservative: it emits pitch events in a single
-    measure so notation programs have a valid import target. Richer measure
-    grouping, rests, ties, and string/fret technique markup can build on this.
-    """
-    events = tab_to_note_events(tab, instrument, step_duration, note_duration)
-    pitch_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-    notes = []
-
-    for event in events:
-        midi = event["midi"]
-        pitch = pitch_names[midi % 12]
-        octave = midi // 12 - 1
-        alter = ""
-        step = pitch[0]
-        if len(pitch) > 1:
-            alter = "<alter>1</alter>"
-        notes.append(f"""
-        <note>
-          <pitch><step>{step}</step>{alter}<octave>{octave}</octave></pitch>
-          <duration>1</duration>
-          <type>16th</type>
-        </note>""")
-
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<score-partwise version="3.1">
-  <part-list>
-    <score-part id="P1"><part-name>RiffEdit {instrument}</part-name></score-part>
-  </part-list>
-  <part id="P1">
-    <measure number="1">
-      <attributes>
-        <divisions>1</divisions>
-        <key><fifths>0</fifths></key>
-        <time><beats>4</beats><beat-type>4</beat-type></time>
-        <clef><sign>TAB</sign><line>5</line></clef>
-      </attributes>
-      {''.join(notes)}
-    </measure>
-  </part>
-</score-partwise>
-"""
+def tab_to_musicxml(tab, instrument, step_duration=0.25, note_duration=0.22, tuning="standard", bpm=120):
+    from riffedit.exporters.musicxml import export_musicxml
+    return export_musicxml(tab,instrument,step_duration,note_duration,tuning,bpm)
 
 @app.route('/api/transform', methods=['POST'])
 def api_transform():
@@ -126,7 +91,7 @@ def api_transform():
         instrument=instrument,
         tuning=data.get("tuning", "standard"),
     )
-    note_events = tab_to_note_events(preview_tab, instrument, step_duration, note_duration)
+    note_events = tab_to_note_events(preview_tab, instrument, step_duration, note_duration, data.get("tuning", "standard"))
     return jsonify({
         # Full transformed text and the playback/export-ready tab are both
         # returned so the UI can show all context while playing the right part.
@@ -160,7 +125,7 @@ def play_audio():
     tab_lines = extract_tab_lines(song, instrument)
 
     step_duration, note_duration = get_timing_values(request.form)
-    note_events = tab_to_note_events(song, instrument, step_duration, note_duration)
+    note_events = tab_to_note_events(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"))
     if not note_events:
         return render_template(
             'play_midi.html',
@@ -190,14 +155,15 @@ def download_midi():
 
     # Convert the tab to MIDI
     step_duration, note_duration = get_timing_values(request.form)
-    midi = tab_to_midi(song, instrument, step_duration, note_duration)
-
-    # Save the MIDI to a file
-    midi_filename = "generated_riff.mid"
-    save_midi_to_file(midi, midi_filename)
-
-    # Send the file to the user for download
-    return send_file(midi_filename, as_attachment=True)
+    try:
+        bpm = int(request.form.get("bpm", 120))
+        midi = tab_to_midi(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"), bpm)
+    except (ValueError, KeyError, IndexError):
+        abort(400, "Invalid MIDI export settings")
+    output = BytesIO()
+    midi.writeFile(output)
+    output.seek(0)
+    return send_file(output, mimetype="audio/midi", download_name="generated_riff.mid", as_attachment=True)
 
 @app.route('/download_musicxml', methods=['POST'])
 def download_musicxml():
@@ -205,7 +171,10 @@ def download_musicxml():
     song = request.form.get("preview_tab") or request.form["guitar_tab"]
     instrument = request.form["instrument"]
     step_duration, note_duration = get_timing_values(request.form)
-    xml = tab_to_musicxml(song, instrument, step_duration, note_duration)
+    try:
+        xml = tab_to_musicxml(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"), int(request.form.get("bpm",120)))
+    except (ValueError, KeyError, IndexError):
+        abort(400, "Invalid MusicXML export settings")
     return Response(
         xml,
         mimetype="application/vnd.recordare.musicxml+xml",
@@ -216,4 +185,4 @@ if __name__ == '__main__':
     # Heroku-style deployments may provide PORT; local development defaults to
     # Flask's familiar 5000.
     port = int(os.environ.get("PORT", 5000))
-    app.run(host='0.0.0.0', port=port, debug=True)
+    app.run(host=os.environ.get('RIFFEDIT_HOST', '127.0.0.1'), port=port, debug=False)

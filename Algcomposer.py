@@ -1,5 +1,9 @@
 import random
 from midiutil import MIDIFile
+from riffedit.core.timing import legacy_seconds_to_beats, TempoMap, TempoChange
+from riffedit.core.score import tab_score
+from riffedit.importers.ascii_tab import parse_rows
+from riffedit.instruments.tuning import open_strings, fret_pitch
 
 """
 Core music helpers for RiffEdit.
@@ -75,24 +79,7 @@ def get_root_note_positions(root, instrument="guitar", tuning="standard"):
     root-note fret positions. A future theory pass could use root to choose
     root-aware scale anchors.
     """
-    tunings = {
-        "guitar": {
-            "standard": [40, 45, 50, 55, 59, 64],
-            "drop_d": [38, 45, 50, 55, 59, 64],
-            "half_step_down": [39, 44, 49, 54, 58, 63]
-        },
-        "bass_4_string": {
-            "standard": [40, 45, 50, 55],
-            "drop_d": [38, 45, 50, 55],
-            "half_step_down": [39, 44, 49, 54]
-        },
-        "bass_5_string": {
-            "standard": [35, 40, 45, 50, 55],
-            "drop_d": [35, 38, 45, 50, 55],
-            "half_step_down": [34, 39, 44, 49, 54]
-        }
-    }
-    return tunings[instrument][tuning]
+    return list(open_strings(instrument, tuning))
 
 
 def strip_empty_lines(string):
@@ -184,30 +171,9 @@ def go_through_file(song, scale, method, accidental=-1, instrument="guitar"):
 
     return modified_song
 
-def fret_to_midi_note_string(string, fret, instrument="guitar"):
-    """
-    Convert a low-to-high string index plus fret number into a MIDI note.
-
-    Open-string arrays are ordered lowest string first. extract_tab_lines()
-    returns visual tab rows highest string first, so tab_to_note_events() flips
-    the row index before calling this function.
-    """
-    guitar_open_strings = [40, 45, 50, 55, 59, 64]  # Standard guitar tuning (EADGBE)
-    bass_open_strings = [40, 45, 50, 55]  # Standard 4-string bass tuning (EADG)
-    bass_5_open_strings = [35, 40, 45, 50, 55]  # 5-string bass tuning (BEADG)
-
-    if instrument == "guitar":
-        return guitar_open_strings[string] + fret
-    elif instrument == "bass_4_string":
-        if 0 <= string < len(bass_open_strings):  # Prevent out-of-range errors
-            return bass_open_strings[string] + fret
-        else:
-            raise IndexError("String index out of range for 4-string bass")
-    elif instrument == "bass_5_string":
-        if 0 <= string < len(bass_5_open_strings):  # Prevent out-of-range errors
-            return bass_5_open_strings[string] + fret
-        else:
-            raise IndexError("String index out of range for 5-string bass")
+def fret_to_midi_note_string(string, fret, instrument="guitar", tuning="standard"):
+    """Convert a low-to-high string index and fret to MIDI pitch."""
+    return fret_pitch(string, fret, instrument, tuning)
 
 
 def get_string_count(instrument="guitar"):
@@ -224,96 +190,18 @@ def get_string_count(instrument="guitar"):
 
 
 def extract_tab_lines(tab, instrument="guitar"):
-    """
-    Extract playable tab rows from raw pasted text.
-
-    Optional string labels such as "e|" or "G|" are stripped because playback
-    only needs the timeline characters after the first bar. Rows are expected
-    highest string to lowest string, matching common guitar and bass tabs.
-    """
-    string_count = get_string_count(instrument)
-    tab_lines = []
-
-    for raw_line in tab.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-
-        if "|" in line:
-            line = line.split("|", 1)[1]
-
-        if any(char.isdigit() for char in line):
-            tab_lines.append(line)
-
-    return tab_lines[:string_count]
+    """Return aligned visual rows, retaining silent and muted strings."""
+    return parse_rows(tab, get_string_count(instrument))
 
 
-def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_duration=0.22):
-    """
-    Convert text tablature into the shared note-event contract.
-
-    Each event contains:
-    midi: MIDI note number.
-    time: Start time in seconds at the default 120 BPM grid.
-    duration: Intended note length in seconds before tempo scaling.
-    line/column: Visual tab coordinates used by the browser highlighter.
-    fret: Display text for the note, including multi-digit frets or "x".
-    technique: Lightweight marker for hammer-ons, slides, bends, vibrato, etc.
-    muted: True for "x" hits, which playback renders as percussive thunks.
-    """
-    tab_lines = extract_tab_lines(tab, instrument)
-    string_count = get_string_count(instrument)
-    events = []
-
-    for line_index, line in enumerate(tab_lines):
-        string = string_count - 1 - line_index
-        column = 0
-
-        while column < len(line):
-            if line[column].isdigit():
-                start_column = column
-                fret_text = ""
-
-                # Consecutive digits are one fret value, so "12" is fret twelve
-                # rather than two separate notes at the same tab position.
-                while column < len(line) and line[column].isdigit():
-                    fret_text += line[column]
-                    column += 1
-
-                fret = int(fret_text)
-                events.append({
-                    "midi": fret_to_midi_note_string(string, fret, instrument),
-                    "time": round(start_column * step_duration, 3),
-                    "duration": note_duration,
-                    "line": line_index,
-                    "column": start_column,
-                    "fret": fret_text,
-                    # Store a nearby technique marker for future playback and
-                    # notation work without changing the current timing model.
-                    "technique": line[column] if column < len(line) and line[column] in "hHpP/\\bB~" else "",
-                    "muted": False,
-                })
-            elif line[column].lower() == "x":
-                # Muted notes are still timed events so the preview can show and
-                # play rhythmic dead notes instead of silently skipping them.
-                events.append({
-                    "midi": fret_to_midi_note_string(string, 0, instrument),
-                    "time": round(column * step_duration, 3),
-                    "duration": min(note_duration, 0.12),
-                    "line": line_index,
-                    "column": column,
-                    "fret": "x",
-                    "technique": "mute",
-                    "muted": True,
-                })
-                column += 1
-            else:
-                column += 1
-
-    return sorted(events, key=lambda event: event["time"])
+def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard"):
+    """Adapt canonical beat events to the legacy 120 BPM preview contract."""
+    tempo = TempoMap([TempoChange(0,120)])
+    return [e.preview(tempo) for e in tab_score(tab,instrument,tuning,
+        legacy_seconds_to_beats(step_duration),legacy_seconds_to_beats(note_duration))]
 
 
-def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22):
+def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard", bpm=120, tempo_map=None):
     """
     Convert parsed guitar or bass tab events into a one-track MIDI file.
 
@@ -324,20 +212,23 @@ def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22
     track = 0
     time = 0
     midi.addTrackName(track, time, "Riff")
-    midi.addTempo(track, time, 120)
+    if not 20 <= bpm <= 400:
+        raise ValueError("Tempo outside supported range")
+    tempo = tempo_map or TempoMap([TempoChange(0,bpm)])
+    for change in tempo.changes:
+        midi.addTempo(track,float(change.beat),change.bpm)
 
     channel = 0
-    duration = 1
     velocity = 100
 
-    for event in tab_to_note_events(tab, instrument, step_duration, note_duration):
+    for event in tab_score(tab,instrument,tuning,legacy_seconds_to_beats(step_duration),legacy_seconds_to_beats(note_duration)):
         midi.addNote(
             track,
             channel,
-            event["midi"],
-            event["time"],
-            max(event["duration"], duration * 0.25),
-            55 if event.get("muted") else velocity,
+            event.midi,
+            float(event.beat),
+            float(event.length),
+            55 if event.muted else velocity,
         )
 
     return midi

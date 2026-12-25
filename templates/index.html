@@ -65,7 +65,7 @@
                 <label>
                     Operation
                     <select id="options">
-                        <option value="ck">Change key</option>
+                        <option value="ck">Map notes to selected scale</option>
                         <option value="ckr">Add randomness</option>
                     </select>
                 </label>
@@ -859,7 +859,15 @@
             duration.type = 'hidden';
             duration.name = 'note_duration';
             duration.value = document.getElementById('note_duration').value;
-            form.append(tab, source, instrument, step, duration);
+            const tuning = document.createElement('input');
+            tuning.type = 'hidden';
+            tuning.name = 'tuning';
+            tuning.value = document.getElementById('tuning').value;
+            const bpm = document.createElement('input');
+            bpm.type = 'hidden';
+            bpm.name = 'bpm';
+            bpm.value = document.getElementById('tempo_slider').value;
+            form.append(tab, source, instrument, step, duration, tuning, bpm);
             document.body.appendChild(form);
             form.submit();
             form.remove();
@@ -888,7 +896,15 @@
             duration.type = 'hidden';
             duration.name = 'note_duration';
             duration.value = document.getElementById('note_duration').value;
-            form.append(tab, source, instrument, step, duration);
+            const tuning = document.createElement('input');
+            tuning.type = 'hidden';
+            tuning.name = 'tuning';
+            tuning.value = document.getElementById('tuning').value;
+            const bpm = document.createElement('input');
+            bpm.type = 'hidden';
+            bpm.name = 'bpm';
+            bpm.value = document.getElementById('tempo_slider').value;
+            form.append(tab, source, instrument, step, duration, tuning, bpm);
             document.body.appendChild(form);
             form.submit();
             form.remove();
