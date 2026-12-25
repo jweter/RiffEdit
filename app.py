@@ -1,4 +1,5 @@
 import json
+from riffedit.theory.scales import fretboard_scale, transpose_tab
 
 from flask import Flask, Response, jsonify, render_template, request, redirect, send_file, url_for
 from Algcomposer import *
@@ -26,15 +27,13 @@ def transform_riff(song, option, root, scale, instrument, tuning):
             4-string bass parts, this is the bass-only section.
     """
     output = ""
-    steps = get_scale_steps(scale)
 
     # The current transform logic changes notes against a guitar scale first,
     # then optionally maps that transformed idea into bass space.
-    root_positions_guitar = get_root_note_positions(root, "guitar", "standard")
-    root_positions_bass = get_root_note_positions(root, instrument, tuning)
+    
 
-    guitar_scale = get_scale(root_positions_guitar, steps)
-    bass_scale = get_scale(root_positions_bass, steps)
+    guitar_scale = fretboard_scale(root, scale, "guitar", tuning if instrument == "guitar" else "standard")
+    bass_scale = fretboard_scale(root, scale, instrument, tuning)
 
     if option == 'ck':
         output = go_through_file(song, guitar_scale, option, instrument="guitar")
