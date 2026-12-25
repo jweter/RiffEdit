@@ -33,7 +33,8 @@ def tab_score(tab, instrument="guitar", tuning="standard",
     # ASCII tab has no explicit rhythm. Shared visual columns are the grid;
     # barlines are separators, not elapsed beats. Preserve visual coordinates.
     bars = {i for i in range(max(map(len,rows),default=0))
-            if all(i < len(row) and row[i] == "|" for row in rows)}
+            if any(i < len(row) and row[i] == "|" for row in rows)
+            and all(i >= len(row) or row[i] in "|- " for row in rows)}
     events = []
     for line,row in enumerate(rows):
         for match in re.finditer(r"[0-9]+|[xX]",row):
