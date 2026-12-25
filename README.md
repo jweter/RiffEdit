@@ -1,5 +1,9 @@
 # RiffEdit
 
+## RiffEdit 2.0 development
+
+The approved direction is a musician-controlled composition, theory and practice studio. See the [development documentation](docs/README.md), [vision](docs/VISION.md) and [roadmap](docs/ROADMAP.md). The current application below remains the legacy baseline; planned capabilities are not yet implemented.
+
 RiffEdit is a Flask web app for experimenting with text-based guitar and bass tablature. It can transpose riffs, add controlled randomness, translate guitar ideas to bass, preview clean guitar/bass audio in the browser, and export tab, MIDI, or MusicXML.
 
 ## Features

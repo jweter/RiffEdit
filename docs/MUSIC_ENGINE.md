@@ -1,0 +1,13 @@
+# Music engine specification
+## Theory
+Pitch names, octave, frequency (default A4=440 Hz, 12-TET), enharmonic spelling, semitones, compound intervals and quality. Major, natural/harmonic/melodic minor, major/minor pentatonic, blues, seven diatonic modes, Phrygian dominant and extensible modal systems. Triads, sevenths, extensions, inversions, power chords; Roman numerals, harmonic function, voice leading, borrowed chords, modal interchange and modulation. Analysis may return multiple interpretations; never forbid chromaticism.
+## Instruments
+MIDI open pitches low to high: guitar standard 40,45,50,55,59,64; drop D 38,45,50,55,59,64; half-step down 39,44,49,54,58,63. Bass four 28,33,38,43; five 23,28,33,38,43. Custom tunings explicit. Fret pitch=open+fret; validate ranges and string orientation. Bends, slides, hammer-ons, pull-offs, harmonics, vibrato and muting represented explicitly. Drums use percussion mapping, not frets.
+## Rhythm
+Quarter-note beat units, rational subdivisions, rests, dotted notes, tuplets, syncopation, simple/compound/odd/changing meter; tempo maps, accelerando/ritardando with defined interpolation. MIDI ticks and browser seconds derived from same timeline. Tab character columns are not inherently beats; require explicit grid or report ambiguity.
+## Operators
+Transposition preserves signed intervals; modal transformation changes tonal mapping explicitly. Inversion reverses interval direction; retrograde reverses sequence; augmentation/diminution scale duration; harmonization adds voices; sequence repeats motif at different degrees; rhythmic displacement shifts accents/onsets; ornamentation adds embellishments; pedal tones add anchors; counterpoint adds independent melody; revoicing changes chord positions; motif development expands phrases. Preserve source, record parameters/seed, explain changes and allow undo. Controls: complexity, chromaticism, repetition, syncopation, melodic range, physical difficulty. Report impossible fingerings rather than silently changing pitch.
+## Genre profiles
+Heavy metal: pedals, power chords, gallops; thrash: fast picking, chromatic movement, syncopation; progressive metal: odd meters, polymeter, motif development; doom: slow, sustained, dissonant; blues: shuffle, bends, call/response; hard rock: pentatonic/chord riffs; jazz: extensions, substitutions, swing; classical: counterpoint and thematic development. Configurable characteristics, not rigid rules.
+## Arrangement
+Independent lead harmony, rhythm chords, bass and drum groove. Bass strategies: lower-register riff following, chord roots, walking, kick alignment, counterpoint, simplified or challenging. Validate playability and preserve independent edits.
