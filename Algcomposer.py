@@ -1,5 +1,6 @@
 import random
 from midiutil import MIDIFile
+from riffedit.instruments.tuning import open_strings, fret_pitch
 
 """
 Core music helpers for RiffEdit.
@@ -75,24 +76,7 @@ def get_root_note_positions(root, instrument="guitar", tuning="standard"):
     root-note fret positions. A future theory pass could use root to choose
     root-aware scale anchors.
     """
-    tunings = {
-        "guitar": {
-            "standard": [40, 45, 50, 55, 59, 64],
-            "drop_d": [38, 45, 50, 55, 59, 64],
-            "half_step_down": [39, 44, 49, 54, 58, 63]
-        },
-        "bass_4_string": {
-            "standard": [40, 45, 50, 55],
-            "drop_d": [38, 45, 50, 55],
-            "half_step_down": [39, 44, 49, 54]
-        },
-        "bass_5_string": {
-            "standard": [35, 40, 45, 50, 55],
-            "drop_d": [35, 38, 45, 50, 55],
-            "half_step_down": [34, 39, 44, 49, 54]
-        }
-    }
-    return tunings[instrument][tuning]
+    return list(open_strings(instrument, tuning))
 
 
 def strip_empty_lines(string):
@@ -184,30 +168,9 @@ def go_through_file(song, scale, method, accidental=-1, instrument="guitar"):
 
     return modified_song
 
-def fret_to_midi_note_string(string, fret, instrument="guitar"):
-    """
-    Convert a low-to-high string index plus fret number into a MIDI note.
-
-    Open-string arrays are ordered lowest string first. extract_tab_lines()
-    returns visual tab rows highest string first, so tab_to_note_events() flips
-    the row index before calling this function.
-    """
-    guitar_open_strings = [40, 45, 50, 55, 59, 64]  # Standard guitar tuning (EADGBE)
-    bass_open_strings = [40, 45, 50, 55]  # Standard 4-string bass tuning (EADG)
-    bass_5_open_strings = [35, 40, 45, 50, 55]  # 5-string bass tuning (BEADG)
-
-    if instrument == "guitar":
-        return guitar_open_strings[string] + fret
-    elif instrument == "bass_4_string":
-        if 0 <= string < len(bass_open_strings):  # Prevent out-of-range errors
-            return bass_open_strings[string] + fret
-        else:
-            raise IndexError("String index out of range for 4-string bass")
-    elif instrument == "bass_5_string":
-        if 0 <= string < len(bass_5_open_strings):  # Prevent out-of-range errors
-            return bass_5_open_strings[string] + fret
-        else:
-            raise IndexError("String index out of range for 5-string bass")
+def fret_to_midi_note_string(string, fret, instrument="guitar", tuning="standard"):
+    """Convert a low-to-high string index and fret to MIDI pitch."""
+    return fret_pitch(string, fret, instrument, tuning)
 
 
 def get_string_count(instrument="guitar"):
@@ -248,7 +211,7 @@ def extract_tab_lines(tab, instrument="guitar"):
     return tab_lines[:string_count]
 
 
-def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_duration=0.22):
+def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard"):
     """
     Convert text tablature into the shared note-event contract.
 
@@ -282,7 +245,7 @@ def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_durati
 
                 fret = int(fret_text)
                 events.append({
-                    "midi": fret_to_midi_note_string(string, fret, instrument),
+                    "midi": fret_to_midi_note_string(string, fret, instrument, tuning),
                     "time": round(start_column * step_duration, 3),
                     "duration": note_duration,
                     "line": line_index,
@@ -297,7 +260,7 @@ def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_durati
                 # Muted notes are still timed events so the preview can show and
                 # play rhythmic dead notes instead of silently skipping them.
                 events.append({
-                    "midi": fret_to_midi_note_string(string, 0, instrument),
+                    "midi": fret_to_midi_note_string(string, 0, instrument, tuning),
                     "time": round(column * step_duration, 3),
                     "duration": min(note_duration, 0.12),
                     "line": line_index,
@@ -313,7 +276,7 @@ def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_durati
     return sorted(events, key=lambda event: event["time"])
 
 
-def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22):
+def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard"):
     """
     Convert parsed guitar or bass tab events into a one-track MIDI file.
 
@@ -330,7 +293,7 @@ def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22
     duration = 1
     velocity = 100
 
-    for event in tab_to_note_events(tab, instrument, step_duration, note_duration):
+    for event in tab_to_note_events(tab, instrument, step_duration, note_duration, tuning):
         midi.addNote(
             track,
             channel,

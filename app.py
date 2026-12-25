@@ -65,7 +65,7 @@ def get_timing_values(data):
     note_duration = float(data.get("note_duration", 0.22))
     return step_duration, note_duration
 
-def tab_to_musicxml(tab, instrument, step_duration=0.25, note_duration=0.22):
+def tab_to_musicxml(tab, instrument, step_duration=0.25, note_duration=0.22, tuning="standard"):
     """
     Export a simple MusicXML score from parsed tab events.
 
@@ -73,7 +73,7 @@ def tab_to_musicxml(tab, instrument, step_duration=0.25, note_duration=0.22):
     measure so notation programs have a valid import target. Richer measure
     grouping, rests, ties, and string/fret technique markup can build on this.
     """
-    events = tab_to_note_events(tab, instrument, step_duration, note_duration)
+    events = tab_to_note_events(tab, instrument, step_duration, note_duration, tuning)
     pitch_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
     notes = []
 
@@ -126,7 +126,7 @@ def api_transform():
         instrument=instrument,
         tuning=data.get("tuning", "standard"),
     )
-    note_events = tab_to_note_events(preview_tab, instrument, step_duration, note_duration)
+    note_events = tab_to_note_events(preview_tab, instrument, step_duration, note_duration, data.get("tuning", "standard"))
     return jsonify({
         # Full transformed text and the playback/export-ready tab are both
         # returned so the UI can show all context while playing the right part.
@@ -160,7 +160,7 @@ def play_audio():
     tab_lines = extract_tab_lines(song, instrument)
 
     step_duration, note_duration = get_timing_values(request.form)
-    note_events = tab_to_note_events(song, instrument, step_duration, note_duration)
+    note_events = tab_to_note_events(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"))
     if not note_events:
         return render_template(
             'play_midi.html',
@@ -190,7 +190,7 @@ def download_midi():
 
     # Convert the tab to MIDI
     step_duration, note_duration = get_timing_values(request.form)
-    midi = tab_to_midi(song, instrument, step_duration, note_duration)
+    midi = tab_to_midi(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"))
 
     # Save the MIDI to a file
     midi_filename = "generated_riff.mid"
@@ -205,7 +205,7 @@ def download_musicxml():
     song = request.form.get("preview_tab") or request.form["guitar_tab"]
     instrument = request.form["instrument"]
     step_duration, note_duration = get_timing_values(request.form)
-    xml = tab_to_musicxml(song, instrument, step_duration, note_duration)
+    xml = tab_to_musicxml(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"))
     return Response(
         xml,
         mimetype="application/vnd.recordare.musicxml+xml",
