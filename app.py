@@ -1,4 +1,7 @@
 import json
+from io import BytesIO
+from math import isfinite
+from flask import abort
 from riffedit.theory.scales import fretboard_scale, transpose_tab
 
 from flask import Flask, Response, jsonify, render_template, request, redirect, send_file, url_for
@@ -60,8 +63,13 @@ def transform_riff(song, option, root, scale, instrument, tuning):
 
 def get_timing_values(data):
     """Normalize timing values from either JSON payloads or submitted forms."""
-    step_duration = float(data.get("step_duration", 0.25))
-    note_duration = float(data.get("note_duration", 0.22))
+    try:
+        step_duration = float(data.get("step_duration", 0.25))
+        note_duration = float(data.get("note_duration", 0.22))
+    except (TypeError, ValueError):
+        abort(400, "Invalid timing values")
+    if not all(isfinite(v) and 0 < v <= 10 for v in (step_duration, note_duration)):
+        abort(400, "Invalid timing values")
     return step_duration, note_duration
 
 def tab_to_musicxml(tab, instrument, step_duration=0.25, note_duration=0.22, tuning="standard"):
@@ -189,14 +197,15 @@ def download_midi():
 
     # Convert the tab to MIDI
     step_duration, note_duration = get_timing_values(request.form)
-    midi = tab_to_midi(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"))
-
-    # Save the MIDI to a file
-    midi_filename = "generated_riff.mid"
-    save_midi_to_file(midi, midi_filename)
-
-    # Send the file to the user for download
-    return send_file(midi_filename, as_attachment=True)
+    try:
+        bpm = int(request.form.get("bpm", 120))
+        midi = tab_to_midi(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"), bpm)
+    except (ValueError, KeyError, IndexError):
+        abort(400, "Invalid MIDI export settings")
+    output = BytesIO()
+    midi.writeFile(output)
+    output.seek(0)
+    return send_file(output, mimetype="audio/midi", download_name="generated_riff.mid", as_attachment=True)
 
 @app.route('/download_musicxml', methods=['POST'])
 def download_musicxml():

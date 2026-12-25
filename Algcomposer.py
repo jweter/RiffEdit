@@ -1,5 +1,6 @@
 import random
 from midiutil import MIDIFile
+from riffedit.core.timing import legacy_seconds_to_beats
 from riffedit.importers.ascii_tab import parse_rows
 from riffedit.instruments.tuning import open_strings, fret_pitch
 
@@ -257,7 +258,7 @@ def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_durati
     return sorted(events, key=lambda event: event["time"])
 
 
-def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard"):
+def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard", bpm=120):
     """
     Convert parsed guitar or bass tab events into a one-track MIDI file.
 
@@ -268,7 +269,9 @@ def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22
     track = 0
     time = 0
     midi.addTrackName(track, time, "Riff")
-    midi.addTempo(track, time, 120)
+    if not 20 <= bpm <= 400:
+        raise ValueError("Tempo outside supported range")
+    midi.addTempo(track, time, bpm)
 
     channel = 0
     velocity = 100
@@ -278,8 +281,8 @@ def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22
             track,
             channel,
             event["midi"],
-            event["time"] * 2,
-            event["duration"] * 2,
+            float(legacy_seconds_to_beats(event["time"])),
+            float(legacy_seconds_to_beats(event["duration"])),
             55 if event.get("muted") else velocity,
         )
 
