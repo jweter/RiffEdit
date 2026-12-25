@@ -216,4 +216,4 @@ if __name__ == '__main__':
     # Heroku-style deployments may provide PORT; local development defaults to
     # Flask's familiar 5000.
     port = int(os.environ.get("PORT", 5000))
-    app.run(host='0.0.0.0', port=port, debug=True)
+    app.run(host=os.environ.get('RIFFEDIT_HOST', '127.0.0.1'), port=port, debug=False)
