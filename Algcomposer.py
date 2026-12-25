@@ -1,6 +1,7 @@
 import random
 from midiutil import MIDIFile
-from riffedit.core.timing import legacy_seconds_to_beats
+from riffedit.core.timing import legacy_seconds_to_beats, TempoMap, TempoChange
+from riffedit.core.score import tab_score
 from riffedit.importers.ascii_tab import parse_rows
 from riffedit.instruments.tuning import open_strings, fret_pitch
 
@@ -194,71 +195,13 @@ def extract_tab_lines(tab, instrument="guitar"):
 
 
 def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard"):
-    """
-    Convert text tablature into the shared note-event contract.
-
-    Each event contains:
-    midi: MIDI note number.
-    time: Start time in seconds at the default 120 BPM grid.
-    duration: Intended note length in seconds before tempo scaling.
-    line/column: Visual tab coordinates used by the browser highlighter.
-    fret: Display text for the note, including multi-digit frets or "x".
-    technique: Lightweight marker for hammer-ons, slides, bends, vibrato, etc.
-    muted: True for "x" hits, which playback renders as percussive thunks.
-    """
-    tab_lines = extract_tab_lines(tab, instrument)
-    string_count = get_string_count(instrument)
-    events = []
-
-    for line_index, line in enumerate(tab_lines):
-        string = string_count - 1 - line_index
-        column = 0
-
-        while column < len(line):
-            if line[column].isdigit():
-                start_column = column
-                fret_text = ""
-
-                # Consecutive digits are one fret value, so "12" is fret twelve
-                # rather than two separate notes at the same tab position.
-                while column < len(line) and line[column].isdigit():
-                    fret_text += line[column]
-                    column += 1
-
-                fret = int(fret_text)
-                events.append({
-                    "midi": fret_to_midi_note_string(string, fret, instrument, tuning),
-                    "time": round(start_column * step_duration, 3),
-                    "duration": note_duration,
-                    "line": line_index,
-                    "column": start_column,
-                    "fret": fret_text,
-                    # Store a nearby technique marker for future playback and
-                    # notation work without changing the current timing model.
-                    "technique": line[column] if column < len(line) and line[column] in "hHpP/\\bB~" else "",
-                    "muted": False,
-                })
-            elif line[column].lower() == "x":
-                # Muted notes are still timed events so the preview can show and
-                # play rhythmic dead notes instead of silently skipping them.
-                events.append({
-                    "midi": fret_to_midi_note_string(string, 0, instrument, tuning),
-                    "time": round(column * step_duration, 3),
-                    "duration": min(note_duration, 0.12),
-                    "line": line_index,
-                    "column": column,
-                    "fret": "x",
-                    "technique": "mute",
-                    "muted": True,
-                })
-                column += 1
-            else:
-                column += 1
-
-    return sorted(events, key=lambda event: event["time"])
+    """Adapt canonical beat events to the legacy 120 BPM preview contract."""
+    tempo = TempoMap([TempoChange(0,120)])
+    return [e.preview(tempo) for e in tab_score(tab,instrument,tuning,
+        legacy_seconds_to_beats(step_duration),legacy_seconds_to_beats(note_duration))]
 
 
-def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard", bpm=120):
+def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard", bpm=120, tempo_map=None):
     """
     Convert parsed guitar or bass tab events into a one-track MIDI file.
 
@@ -271,19 +214,21 @@ def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22
     midi.addTrackName(track, time, "Riff")
     if not 20 <= bpm <= 400:
         raise ValueError("Tempo outside supported range")
-    midi.addTempo(track, time, bpm)
+    tempo = tempo_map or TempoMap([TempoChange(0,bpm)])
+    for change in tempo.changes:
+        midi.addTempo(track,float(change.beat),change.bpm)
 
     channel = 0
     velocity = 100
 
-    for event in tab_to_note_events(tab, instrument, step_duration, note_duration, tuning):
+    for event in tab_score(tab,instrument,tuning,legacy_seconds_to_beats(step_duration),legacy_seconds_to_beats(note_duration)):
         midi.addNote(
             track,
             channel,
-            event["midi"],
-            float(legacy_seconds_to_beats(event["time"])),
-            float(legacy_seconds_to_beats(event["duration"])),
-            55 if event.get("muted") else velocity,
+            event.midi,
+            float(event.beat),
+            float(event.length),
+            55 if event.muted else velocity,
         )
 
     return midi
