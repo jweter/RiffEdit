@@ -1,5 +1,6 @@
 import random
 from midiutil import MIDIFile
+from riffedit.importers.ascii_tab import parse_rows
 from riffedit.instruments.tuning import open_strings, fret_pitch
 
 """
@@ -187,28 +188,8 @@ def get_string_count(instrument="guitar"):
 
 
 def extract_tab_lines(tab, instrument="guitar"):
-    """
-    Extract playable tab rows from raw pasted text.
-
-    Optional string labels such as "e|" or "G|" are stripped because playback
-    only needs the timeline characters after the first bar. Rows are expected
-    highest string to lowest string, matching common guitar and bass tabs.
-    """
-    string_count = get_string_count(instrument)
-    tab_lines = []
-
-    for raw_line in tab.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-
-        if "|" in line:
-            line = line.split("|", 1)[1]
-
-        if any(char.isdigit() for char in line):
-            tab_lines.append(line)
-
-    return tab_lines[:string_count]
+    """Return aligned visual rows, retaining silent and muted strings."""
+    return parse_rows(tab, get_string_count(instrument))
 
 
 def tab_to_note_events(tab, instrument="guitar", step_duration=0.25, note_duration=0.22, tuning="standard"):
