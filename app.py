@@ -72,51 +72,9 @@ def get_timing_values(data):
         abort(400, "Invalid timing values")
     return step_duration, note_duration
 
-def tab_to_musicxml(tab, instrument, step_duration=0.25, note_duration=0.22, tuning="standard"):
-    """
-    Export a simple MusicXML score from parsed tab events.
-
-    This is intentionally conservative: it emits pitch events in a single
-    measure so notation programs have a valid import target. Richer measure
-    grouping, rests, ties, and string/fret technique markup can build on this.
-    """
-    events = tab_to_note_events(tab, instrument, step_duration, note_duration, tuning)
-    pitch_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-    notes = []
-
-    for event in events:
-        midi = event["midi"]
-        pitch = pitch_names[midi % 12]
-        octave = midi // 12 - 1
-        alter = ""
-        step = pitch[0]
-        if len(pitch) > 1:
-            alter = "<alter>1</alter>"
-        notes.append(f"""
-        <note>
-          <pitch><step>{step}</step>{alter}<octave>{octave}</octave></pitch>
-          <duration>1</duration>
-          <type>16th</type>
-        </note>""")
-
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<score-partwise version="3.1">
-  <part-list>
-    <score-part id="P1"><part-name>RiffEdit {instrument}</part-name></score-part>
-  </part-list>
-  <part id="P1">
-    <measure number="1">
-      <attributes>
-        <divisions>1</divisions>
-        <key><fifths>0</fifths></key>
-        <time><beats>4</beats><beat-type>4</beat-type></time>
-        <clef><sign>TAB</sign><line>5</line></clef>
-      </attributes>
-      {''.join(notes)}
-    </measure>
-  </part>
-</score-partwise>
-"""
+def tab_to_musicxml(tab, instrument, step_duration=0.25, note_duration=0.22, tuning="standard", bpm=120):
+    from riffedit.exporters.musicxml import export_musicxml
+    return export_musicxml(tab,instrument,step_duration,note_duration,tuning,bpm)
 
 @app.route('/api/transform', methods=['POST'])
 def api_transform():
@@ -213,7 +171,10 @@ def download_musicxml():
     song = request.form.get("preview_tab") or request.form["guitar_tab"]
     instrument = request.form["instrument"]
     step_duration, note_duration = get_timing_values(request.form)
-    xml = tab_to_musicxml(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"))
+    try:
+        xml = tab_to_musicxml(song, instrument, step_duration, note_duration, request.form.get("tuning", "standard"), int(request.form.get("bpm",120)))
+    except (ValueError, KeyError, IndexError):
+        abort(400, "Invalid MusicXML export settings")
     return Response(
         xml,
         mimetype="application/vnd.recordare.musicxml+xml",
