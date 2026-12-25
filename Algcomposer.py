@@ -271,7 +271,6 @@ def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22
     midi.addTempo(track, time, 120)
 
     channel = 0
-    duration = 1
     velocity = 100
 
     for event in tab_to_note_events(tab, instrument, step_duration, note_duration, tuning):
@@ -279,8 +278,8 @@ def tab_to_midi(tab, instrument="guitar", step_duration=0.25, note_duration=0.22
             track,
             channel,
             event["midi"],
-            event["time"],
-            max(event["duration"], duration * 0.25),
+            event["time"] * 2,
+            event["duration"] * 2,
             55 if event.get("muted") else velocity,
         )
 
