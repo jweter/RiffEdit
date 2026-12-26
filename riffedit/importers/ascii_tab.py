@@ -12,7 +12,7 @@ def parse_rows(tab, string_count):
         match = ROW.fullmatch(line)
         if match:
             row = match.group(1)
-        elif line and UNLABELLED.fullmatch(line) and ("-" in line or any(c.isdigit() for c in line)):
+        elif line and UNLABELLED.fullmatch(line) and ("-" in line or set(line.lower()) == {"x"} or any(c.isdigit() for c in line)):
             row = line
         else:
             if pending:
@@ -31,6 +31,10 @@ def parse_rows(tab, string_count):
     # Pad every block to equal width so subsequent blocks remain aligned.
     merged = [""] * string_count
     for block in blocks:
+        # Separate adjacent fret tokens across systems without shifting chords.
+        if any(merged[i][-1:].isdigit() and row[:1].isdigit()
+               for i, row in enumerate(block)):
+            merged = [row + "-" for row in merged]
         width = max(map(len, block))
         for i in range(string_count):
             merged[i] += (block[i] if i < len(block) else "").ljust(width, "-")
